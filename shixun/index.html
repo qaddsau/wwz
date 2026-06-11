@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>交通标志数据集生成器 V3.0</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
+  <style>
+    :root {
+      --primary: #00D9FF;
+      --secondary: #6366F1;
+      --accent: #10B981;
+      --warning: #F59E0B;
+      --danger: #EF4444;
+      --bg-dark: #0F172A;
+      --bg-card: #1E293B;
+      --bg-card-hover: #334155;
+      --text-primary: #F8FAFC;
+      --text-secondary: #94A3B8;
+      --border: #334155;
+      --glow-primary: 0 0 20px rgba(0, 217, 255, 0.4);
+      --glow-accent: 0 0 20px rgba(16, 185, 129, 0.4);
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Noto Sans SC', sans-serif;
+      background: var(--bg-dark);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: 
+        radial-gradient(ellipse at 20% 20%, rgba(99, 102, 241, 0.15) 0%, transparent 50%),
+        radial-gradient(ellipse at 80% 80%, rgba(0, 217, 255, 0.1) 0%, transparent 50%),
+        linear-gradient(180deg, var(--bg-dark) 0%, #1a1f35 100%);
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    body::after {
+      content: '';
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background-image: 
+        linear-gradient(rgba(0, 217, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 217, 255, 0.03) 1px, transparent 1px);
+      background-size: 50px 50px;
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    .container { max-width: 1200px; margin: 0 auto; padding: 40px 20px; }
+
+    header { text-align: center; margin-bottom: 48px; }
+
+    .logo {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 2.5rem;
+      font-weight: 900;
+      background: linear-gradient(135deg, var(--primary), var(--secondary));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      text-shadow: var(--glow-primary);
+      margin-bottom: 12px;
+      letter-spacing: 2px;
+    }
+
+    .subtitle { color: var(--text-secondary); font-size: 1rem; font-weight: 300; }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px;
+      margin-bottom: 24px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, var(--primary), var(--secondary));
+    }
+
+    .card-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.1rem;
+      color: var(--primary);
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .card-title svg { width: 20px; height: 20px; }
+
+    .upload-zone {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 60px 40px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      background: rgba(0, 0, 0, 0.2);
+    }
+
+    .upload-zone:hover, .upload-zone.dragover {
+      border-color: var(--primary);
+      background: rgba(0, 217, 255, 0.05);
+      box-shadow: inset 0 0 30px rgba(0, 217, 255, 0.1);
+    }
+
+    .upload-icon {
+      width: 64px; height: 64px;
+      margin: 0 auto 16px;
+      color: var(--primary);
+      opacity: 0.8;
+    }
+
+    .upload-text { font-size: 1.1rem; color: var(--text-primary); margin-bottom: 8px; }
+    .upload-hint { font-size: 0.85rem; color: var(--text-secondary); }
+
+    #fileInput { display: none; }
+
+    .file-list {
+      margin-top: 20px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 12px;
+    }
+
+    .file-item {
+      background: var(--bg-dark);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transition: all 0.2s ease;
+    }
+
+    .file-item:hover { border-color: var(--primary); background: var(--bg-card-hover); }
+
+    .file-preview { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; }
+
+    .file-info { flex: 1; min-width: 0; }
+    .file-name { font-size: 0.85rem; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-size { font-size: 0.75rem; color: var(--text-secondary); }
+
+    .file-label-input {
+      width: 100%;
+      background: var(--bg-dark);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-size: 0.75rem;
+      color: var(--text-primary);
+      margin-top: 6px;
+    }
+
+    .file-label-input:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+
+    .file-remove {
+      width: 28px; height: 28px;
+      border: none;
+      background: rgba(239, 68, 68, 0.1);
+      border-radius: 6px;
+      color: #EF4444;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.2s ease;
+    }
+
+    .file-remove:hover { background: rgba(239, 68, 68, 0.2); }
+    .file-remove svg { width: 16px; height: 16px; }
+
+    .config-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 24px;
+    }
+
+    .config-item {
+      background: rgba(0, 0, 0, 0.2);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .config-label {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+      display: flex; align-items: center; gap: 8px;
+    }
+
+    .config-label svg { width: 16px; height: 16px; color: var(--primary); }
+
+    .config-value {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 2rem; font-weight: 700;
+      color: var(--primary);
+      margin-bottom: 12px;
+    }
+
+    .config-input {
+      width: 100%; height: 8px;
+      border-radius: 4px;
+      background: var(--bg-dark);
+      outline: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+    }
+
+    .config-input::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary), var(--secondary));
+      cursor: pointer;
+      box-shadow: var(--glow-primary);
+    }
+
+    .config-range { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-secondary); margin-top: 8px; }
+
+    .btn-primary {
+      width: 100%;
+      padding: 18px 32px;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.1rem; font-weight: 700;
+      color: var(--bg-dark);
+      background: linear-gradient(135deg, var(--primary), var(--secondary));
+      border: none; border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: var(--glow-primary), 0 10px 40px rgba(0, 217, 255, 0.3);
+    }
+
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-primary::before {
+      content: '';
+      position: absolute; top: 0; left: -100%; width: 100%; height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+      transition: left 0.5s ease;
+    }
+
+    .btn-primary:hover::before { left: 100%; }
+
+    .progress-container { display: none; }
+    .progress-container.active { display: block; }
+
+    .progress-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .progress-title { font-family: 'Orbitron', sans-serif; font-size: 1rem; color: var(--primary); }
+    .progress-percent { font-family: 'Orbitron', sans-serif; font-size: 1.5rem; font-weight: 700; color: var(--accent); }
+
+    .progress-bar { height: 12px; background: var(--bg-dark); border-radius: 6px; overflow: hidden; margin-bottom: 24px; }
+
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--primary), var(--accent));
+      border-radius: 6px;
+      transition: width 0.3s ease;
+      position: relative;
+    }
+
+    .progress-fill::after {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
+      animation: shimmer 1.5s infinite;
+    }
+
+    @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+
+    .progress-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+
+    .stat-item {
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .stat-value { font-family: 'Orbitron', sans-serif; font-size: 1.5rem; font-weight: 700; color: var(--primary); }
+    .stat-label { font-size: 0.75rem; color: var(--text-secondary); margin-top: 4px; }
+
+    .preview-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 8px;
+      margin-top: 20px;
+    }
+
+    .preview-item {
+      aspect-ratio: 1;
+      background: var(--bg-dark);
+      border-radius: 6px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .preview-item img { width: 100%; height: 100%; object-fit: cover; }
+
+    .preview-item .label {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      background: rgba(0, 0, 0, 0.8);
+      font-size: 0.6rem; color: var(--text-primary);
+      padding: 2px 4px;
+      text-align: center;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    .result-container { display: none; }
+    .result-container.active { display: block; }
+
+    .result-header { text-align: center; margin-bottom: 32px; }
+
+    .result-icon {
+      width: 80px; height: 80px;
+      margin: 0 auto 20px;
+      color: var(--accent);
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.05); opacity: 0.8; } }
+
+    .result-title { font-family: 'Orbitron', sans-serif; font-size: 1.5rem; color: var(--accent); margin-bottom: 8px; }
+    .result-subtitle { color: var(--text-secondary); }
+
+    .result-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; margin-bottom: 32px; }
+
+    .result-stat {
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: 12px;
+      padding: 24px;
+      text-align: center;
+      border: 1px solid var(--border);
+    }
+
+    .result-stat-value {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 2rem; font-weight: 700;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .result-stat-label { font-size: 0.85rem; color: var(--text-secondary); margin-top: 8px; }
+
+    .btn-download {
+      display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+      padding: 20px 48px;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.1rem; font-weight: 700;
+      color: var(--bg-dark);
+      background: linear-gradient(135deg, var(--accent), #059669);
+      border: none; border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    .btn-download:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--glow-accent), 0 10px 40px rgba(16, 185, 129, 0.3);
+    }
+
+    .btn-download svg { width: 24px; height: 24px; }
+
+    .label-table { margin-top: 24px; background: rgba(0, 0, 0, 0.3); border-radius: 12px; overflow: hidden; }
+
+    .label-table-header {
+      display: grid; grid-template-columns: 60px 1fr 80px;
+      background: var(--bg-dark);
+      padding: 12px 16px;
+      font-size: 0.8rem; color: var(--text-secondary);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .label-table-row {
+      display: grid; grid-template-columns: 60px 1fr 80px;
+      padding: 8px 16px;
+      font-size: 0.85rem;
+      border-bottom: 1px solid var(--border);
+      transition: background 0.2s ease;
+    }
+
+    .label-table-row:hover { background: var(--bg-card-hover); }
+    .label-table-row:last-child { border-bottom: none; }
+
+    .label-index { font-family: 'Orbitron', sans-serif; color: var(--primary); font-weight: 700; }
+    .label-count { color: var(--accent); font-size: 0.85rem; }
+
+    @media (max-width: 768px) {
+      .container { padding: 20px 16px; }
+      .logo { font-size: 1.8rem; }
+      .card { padding: 20px; }
+      .preview-grid { grid-template-columns: repeat(4, 1fr); }
+      .progress-stats { grid-template-columns: repeat(2, 1fr); }
+      .config-grid { grid-template-columns: 1fr; }
+      .label-table-header, .label-table-row { grid-template-columns: 50px 1fr 60px; }
+    }
+
+    .view { display: none; }
+    .view.active { display: block; }
+
+    .class-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .class-item {
+      background: var(--bg-dark);
+      border-radius: 6px;
+      padding: 8px 4px;
+      text-align: center;
+      font-size: 0.65rem;
+      color: var(--text-secondary);
+      transition: all 0.2s ease;
+      cursor: pointer;
+      border: 1px solid var(--border);
+    }
+
+    .class-item:hover { border-color: var(--primary); background: var(--bg-card-hover); }
+    .class-item.selected { background: var(--primary); color: var(--bg-dark); border-color: var(--primary); }
+    .class-item.selected .idx { color: var(--bg-dark); }
+
+    .class-item .idx {
+      font-family: 'Orbitron', sans-serif;
+      color: var(--primary);
+      font-weight: 700;
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    .log-container {
+      background: var(--bg-dark);
+      border-radius: 8px;
+      padding: 16px;
+      max-height: 200px;
+      overflow-y: auto;
+      font-family: 'Monaco', 'Consolas', monospace;
+      font-size: 0.75rem;
+      margin-top: 20px;
+    }
+
+    .log-item { color: var(--text-secondary); margin-bottom: 4px; }
+    .log-item.success { color: var(--accent); }
+    .log-item.error { color: #EF4444; }
+    .log-item.info { color: var(--primary); }
+
+    .upload-info {
+      display: flex; gap: 16px; margin-top: 16px; flex-wrap: wrap;
+    }
+
+    .upload-info-item {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 0.85rem; color: var(--text-secondary);
+    }
+
+    .upload-info-item svg { width: 16px; height: 16px; color: var(--primary); }
+
+    .tag-limit {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 12px;
+      background: rgba(0, 217, 255, 0.1);
+      border: 1px solid var(--primary);
+      border-radius: 20px;
+      font-size: 0.85rem;
+      color: var(--primary);
+      margin-top: 12px;
+    }
+
+    .tag-limit.warning {
+      background: rgba(245, 158, 11, 0.1);
+      border-color: var(--warning);
+      color: var(--warning);
+    }
+
+    .tag-limit.danger {
+      background: rgba(239, 68, 68, 0.1);
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1 class="logo">交通标志数据集生成器 V3.0</h1>
+      <p class="subtitle">上传独立交通标志图片，自动增强并生成 PyTorch 数据集</p>
+    </header>
+
+    <!-- 上传视图 -->
+    <div id="uploadView" class="view active">
+      <div class="card">
+        <h2 class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          上传独立交通标志图片
+        </h2>
+        
+        <div class="upload-zone" id="uploadZone">
+          <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+            <circle cx="8.5" cy="8.5" r="1.5"/>
+            <polyline points="21 15 16 10 5 21"/>
+          </svg>
+          <p class="upload-text">拖拽图片到此处，或点击选择文件</p>
+          <p class="upload-hint">支持 JPG、PNG 格式，最多上传 20 张（每张对应一个独立标签）</p>
+          <p class="upload-hint" style="color: var(--warning); margin-top: 8px;">批量上传时超出20张限制的文件将被自动跳过</p>
+        </div>
+        
+        <input type="file" id="fileInput" accept="image/jpeg,image/png" multiple>
+        
+        <div class="file-list" id="fileList"></div>
+
+        <div class="upload-info">
+          <div class="upload-info-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+              <line x1="7" y1="7" x2="7.01" y2="7"/>
+            </svg>
+            <span>标签上限: <strong id="labelCount">0</strong> / 20</span>
+          </div>
+        </div>
+
+        <div class="tag-limit" id="tagLimitIndicator">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;margin-right:6px;">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="16" x2="12" y2="12"/>
+            <line x1="12" y1="8" x2="12.01" y2="8"/>
+          </svg>
+          最多可上传 20 个标签
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          数据增强配置
+        </h2>
+        
+        <div class="config-grid">
+          <div class="config-item">
+            <div class="config-label">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>
+                <polyline points="17 6 23 6 23 12"/>
+              </svg>
+              每张原图增强数量
+            </div>
+            <div class="config-value" id="augValue">10</div>
+            <input type="range" class="config-input" id="augCount" min="1" max="50" value="10">
+            <div class="config-range"><span>1</span><span>50</span></div>
+          </div>
+
+          <div class="config-item">
+            <div class="config-label">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <polyline points="21 15 16 10 5 21"/>
+              </svg>
+              输出图像尺寸
+            </div>
+            <div class="config-value">224×224</div>
+            <div class="config-label" style="margin-top: 8px; font-size: 0.75rem;">PNG 格式 / RGB 通道</div>
+          </div>
+          
+          <div class="config-item">
+            <div class="config-label">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                <circle cx="8.5" cy="7" r="4"/>
+                <line x1="20" y1="8" x2="20" y2="14"/>
+                <line x1="23" y1="11" x2="17" y2="11"/>
+              </svg>
+              训练集比例
+            </div>
+            <div class="config-value" id="trainValue">80%</div>
+            <input type="range" class="config-input" id="trainRatio" min="50" max="95" value="80">
+            <div class="config-range"><span>50%</span><span>95%</span></div>
+          </div>
+        </div>
+
+        <!-- 预估统计 -->
+        <div id="estimateStats" style="margin-top: 20px; padding: 16px; background: rgba(0,0,0,0.3); border-radius: 8px; display: none;">
+          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; text-align: center;">
+            <div>
+              <div style="font-size: 1.2rem; color: var(--primary); font-weight: 700;" id="estLabels">0</div>
+              <div style="font-size: 0.7rem; color: var(--text-secondary);">标签数</div>
+            </div>
+            <div>
+              <div style="font-size: 1.2rem; color: var(--accent); font-weight: 700;" id="estOriginal">0</div>
+              <div style="font-size: 0.7rem; color: var(--text-secondary);">原始图像</div>
+            </div>
+            <div>
+              <div style="font-size: 1.2rem; color: var(--secondary); font-weight: 700;" id="estAugTotal">0</div>
+              <div style="font-size: 0.7rem; color: var(--text-secondary);">增强图像</div>
+            </div>
+            <div>
+              <div style="font-size: 1.2rem; color: var(--warning); font-weight: 700;" id="estTotal">0</div>
+              <div style="font-size: 0.7rem; color: var(--text-secondary);">总计图像</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 标签预览区 -->
+      <div class="card">
+        <h2 class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+          已上传标签预览
+        </h2>
+
+        <div class="class-grid" id="classGrid">
+          <div style="color: var(--text-secondary); font-size: 0.85rem; grid-column: 1/-1; text-align: center; padding: 40px;">
+            暂无上传标签，请上传交通标志图片
+          </div>
+        </div>
+      </div>
+
+      <button class="btn-primary" id="startBtn" disabled>
+        开始生成数据集
+      </button>
+    </div>
+
+    <!-- 处理视图 -->
+    <div id="processingView" class="view">
+      <div class="card">
+        <h2 class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="2" x2="12" y2="6"/>
+            <line x1="12" y1="18" x2="12" y2="22"/>
+            <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/>
+            <line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/>
+            <line x1="2" y1="12" x2="6" y2="12"/>
+            <line x1="18" y1="12" x2="22" y2="12"/>
+            <line x1="4.93" y1="19.07" x2="7.76" y2="16.24"/>
+            <line x1="16.24" y1="7.76" x2="19.07" y2="4.93"/>
+          </svg>
+          正在处理...
+        </h2>
+        
+        <div class="progress-container active">
+          <div class="progress-header">
+            <span class="progress-title" id="progressTitle">正在处理图像...</span>
+            <span class="progress-percent" id="progressPercent">0%</span>
+          </div>
+          
+          <div class="progress-bar">
+            <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+          </div>
+          
+          <div class="progress-stats">
+            <div class="stat-item">
+              <div class="stat-value" id="statLabels">0</div>
+              <div class="stat-label">标签数</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-value" id="statAug">0</div>
+              <div class="stat-label">增强图像</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-value" id="statTotal">0</div>
+              <div class="stat-label">总图像数</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-value" id="statProgress">0/0</div>
+              <div class="stat-label">处理进度</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="log-container" id="logContainer"></div>
+      </div>
+    </div>
+
+    <!-- 结果视图 -->
+    <div id="resultView" class="view">
+      <div class="result-container active">
+        <div class="result-header">
+          <svg class="result-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+            <polyline points="22 4 12 14.01 9 11.01"/>
+          </svg>
+          <h2 class="result-title">数据集生成完成!</h2>
+          <p class="result-subtitle">共生成 <span id="resultTotal">0</span> 张图像，包含 <span id="resultClasses">0</span> 类标签</p>
+        </div>
+        
+        <div class="result-stats">
+          <div class="result-stat">
+            <div class="result-stat-value" id="resultTrain">0</div>
+            <div class="result-stat-label">训练集图像</div>
+          </div>
+          <div class="result-stat">
+            <div class="result-stat-value" id="resultVal">0</div>
+            <div class="result-stat-label">验证集图像</div>
+          </div>
+          <div class="result-stat">
+            <div class="result-stat-value" id="resultAug">0</div>
+            <div class="result-stat-label">增强图像</div>
+          </div>
+          <div class="result-stat">
+            <div class="result-stat-value">224×224</div>
+            <div class="result-stat-label">图像尺寸</div>
+          </div>
+        </div>
+
+        <div style="text-align: center; margin-bottom: 32px;">
+          <button class="btn-download" id="downloadBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            下载数据集
+          </button>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="16" y1="13" x2="8" y2="13"/>
+              <line x1="16" y1="17" x2="8" y2="17"/>
+            </svg>
+            标签列表
+          </h2>
+
+          <div class="label-table">
+            <div class="label-table-header">
+              <span>序号</span>
+              <span>标签名称</span>
+              <span>图像数</span>
+            </div>
+            <div id="labelTableBody"></div>
+          </div>
+        </div>
+
+        <div style="text-align: center; margin-top: 24px;">
+          <button class="btn-primary" id="resetBtn" style="max-width: 300px; background: var(--bg-card); color: var(--text-primary);">
+            生成下一个数据集
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ============ 配置 ============
+    const MAX_LABELS = 20;  // 标签上限
+    const TARGET_SIZE = 224;  // 输出图像尺寸
+
+    // ============ 状态 ============
+    let uploadedImages = [];  // {id, file, label, canvas}
+    let generatedDataset = null;
+
+    // ============ DOM 元素 ============
+    const uploadZone = document.getElementById('uploadZone');
+    const fileInput = document.getElementById('fileInput');
+    const fileList = document.getElementById('fileList');
+    const augCountInput = document.getElementById('augCount');
+    const augValue = document.getElementById('augValue');
+    const trainRatioInput = document.getElementById('trainRatio');
+    const trainValue = document.getElementById('trainValue');
+    const startBtn = document.getElementById('startBtn');
+    const classGrid = document.getElementById('classGrid');
+    const labelTableBody = document.getElementById('labelTableBody');
+    const labelCount = document.getElementById('labelCount');
+    const tagLimitIndicator = document.getElementById('tagLimitIndicator');
+
+    const uploadView = document.getElementById('uploadView');
+    const processingView = document.getElementById('processingView');
+    const resultView = document.getElementById('resultView');
+
+    const progressTitle = document.getElementById('progressTitle');
+    const progressPercent = document.getElementById('progressPercent');
+    const progressFill = document.getElementById('progressFill');
+    const logContainer = document.getElementById('logContainer');
+
+    const downloadBtn = document.getElementById('downloadBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    // ============ 初始化 ============
+    function init() {
+      bindEvents();
+    }
+
+    function bindEvents() {
+      // 拖拽上传
+      uploadZone.addEventListener('click', () => fileInput.click());
+      uploadZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        uploadZone.classList.add('dragover');
+      });
+      uploadZone.addEventListener('dragleave', () => {
+        uploadZone.classList.remove('dragover');
+      });
+      uploadZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        uploadZone.classList.remove('dragover');
+        handleFiles(e.dataTransfer.files);
+      });
+
+      // 文件选择
+      fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+
+      // 参数调整
+      augCountInput.addEventListener('input', (e) => {
+        augValue.textContent = e.target.value;
+        // 更新预估统计
+        if (uploadedImages.length > 0) {
+          const augCount = parseInt(e.target.value);
+          const estOriginal = uploadedImages.length;
+          const estAugTotal = estOriginal * augCount;
+          document.getElementById('estOriginal').textContent = estOriginal;
+          document.getElementById('estAugTotal').textContent = estAugTotal;
+          document.getElementById('estTotal').textContent = estOriginal + estAugTotal;
+        }
+      });
+      trainRatioInput.addEventListener('input', (e) => {
+        trainValue.textContent = e.target.value + '%';
+      });
+
+      // 开始处理
+      startBtn.addEventListener('click', startProcessing);
+
+      // 下载
+      downloadBtn.addEventListener('click', downloadDataset);
+
+      // 重置
+      resetBtn.addEventListener('click', resetApp);
+    }
+
+    // ============ 文件处理 ============
+    function handleFiles(files) {
+      const validFiles = Array.from(files).filter(f => 
+        f.type === 'image/jpeg' || f.type === 'image/png'
+      );
+
+      if (validFiles.length === 0) {
+        addLog('未找到有效的 JPG/PNG 图片文件', 'error');
+        return;
+      }
+
+      let addedCount = 0;
+      let skippedCount = 0;
+
+      validFiles.forEach(file => {
+        // 严格检查标签上限
+        if (uploadedImages.length >= MAX_LABELS) {
+          skippedCount++;
+          return;
+        }
+
+        // 生成标签名：使用文件名（不含扩展名），中文/特殊字符处理
+        let labelName = file.name.replace(/\.[^.]+$/, '').trim();
+        
+        // 清理标签名：移除文件名中的空格和特殊字符，只保留中文、英文、数字、下划线
+        labelName = labelName.replace(/[\s\-\[\]【】（）()]/g, '_').replace(/[^a-zA-Z0-9_\u4e00-\u9fa5]/g, '');
+        
+        // 如果清理后为空，使用默认名称
+        if (!labelName) {
+          labelName = `sign_${uploadedImages.length + 1}`;
+        }
+
+        // 检查是否已存在同名标签
+        if (uploadedImages.find(img => img.label === labelName)) {
+          // 自动添加序号后缀
+          let suffix = 1;
+          let newLabelName = labelName;
+          while (uploadedImages.find(img => img.label === newLabelName)) {
+            newLabelName = `${labelName}_${suffix}`;
+            suffix++;
+          }
+          labelName = newLabelName;
+        }
+
+        // 最终检查
+        if (uploadedImages.length >= MAX_LABELS) {
+          skippedCount++;
+          return;
+        }
+
+        const id = Date.now() + Math.random();
+        uploadedImages.push({ id, file, label: labelName, canvas: null });
+        addFileToList(file, id);
+        addedCount++;
+      });
+
+      // 更新UI
+      updateUI();
+
+      // 显示处理结果日志
+      if (addedCount > 0) {
+        addLog(`成功添加 ${addedCount} 个标签`, 'success');
+      }
+      if (skippedCount > 0) {
+        addLog(`因已达上限，跳过 ${skippedCount} 个文件`, 'warning');
+      }
+    }
+
+    function addFileToList(file, id) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const imgData = uploadedImages.find(img => img.id === id);
+        const labelName = imgData ? imgData.label : file.name.replace(/\.[^.]+$/, '');
+        
+        const div = document.createElement('div');
+        div.className = 'file-item';
+        div.dataset.id = id;
+        div.innerHTML = `
+          <img class="file-preview" src="${e.target.result}" alt="${file.name}">
+          <div class="file-info">
+            <div class="file-name">${file.name}</div>
+            <div class="file-size">${formatFileSize(file.size)}</div>
+            <input type="text" class="file-label-input" value="${labelName}" 
+                   placeholder="标签名" maxlength="30"
+                   onchange="updateLabel('${id}', this.value)">
+          </div>
+          <button class="file-remove" onclick="removeFile('${id}')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        `;
+        fileList.appendChild(div);
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function updateLabel(id, newLabel) {
+      const imgData = uploadedImages.find(img => img.id == id);
+      if (!imgData) return;
+      
+      // 清理标签名
+      let cleanLabel = newLabel.trim().replace(/[\s\-\[\]【】（）()]/g, '_').replace(/[^a-zA-Z0-9_\u4e00-\u9fa5]/g, '');
+      if (!cleanLabel) {
+        cleanLabel = imgData.label; // 恢复原标签名
+      }
+      
+      // 检查是否与其他标签冲突
+      if (uploadedImages.find(img => img.id != id && img.label === cleanLabel)) {
+        addLog(`标签名 "${cleanLabel}" 已存在`, 'error');
+        // 恢复原标签名到输入框
+        const input = fileList.querySelector(`[data-id="${id}"] .file-label-input`);
+        if (input) input.value = imgData.label;
+        return;
+      }
+      
+      imgData.label = cleanLabel;
+      addLog(`标签已更新: ${cleanLabel}`, 'success');
+      renderClassGrid();
+    }
+
+    function removeFile(id) {
+      uploadedImages = uploadedImages.filter(img => img.id != id);
+      const item = fileList.querySelector(`[data-id="${id}"]`);
+      if (item) item.remove();
+      updateUI();
+    }
+
+    function updateUI() {
+      const count = uploadedImages.length;
+      labelCount.textContent = count;
+      startBtn.disabled = count === 0;
+
+      // 显示/隐藏预估统计
+      const estimateStats = document.getElementById('estimateStats');
+      if (count > 0) {
+        estimateStats.style.display = 'block';
+        const augCount = parseInt(augCountInput.value);
+        const estLabels = count;
+        const estOriginal = count;
+        const estAugTotal = count * augCount;
+        const estTotal = estOriginal + estAugTotal;
+        document.getElementById('estLabels').textContent = estLabels;
+        document.getElementById('estOriginal').textContent = estOriginal;
+        document.getElementById('estAugTotal').textContent = estAugTotal;
+        document.getElementById('estTotal').textContent = estTotal;
+      } else {
+        estimateStats.style.display = 'none';
+      }
+
+      // 更新标签限制指示器
+      tagLimitIndicator.className = 'tag-limit';
+      if (count >= MAX_LABELS) {
+        tagLimitIndicator.classList.add('danger');
+        tagLimitIndicator.innerHTML = `
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;margin-right:6px;">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="15" y1="9" x2="9" y2="15"/>
+            <line x1="9" y1="9" x2="15" y2="15"/>
+          </svg>
+          已达上限 ${MAX_LABELS} 个标签
+        `;
+      } else if (count >= MAX_LABELS - 5) {
+        tagLimitIndicator.classList.add('warning');
+        tagLimitIndicator.innerHTML = `
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;margin-right:6px;">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="8" x2="12" y2="12"/>
+            <line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+          剩余 ${MAX_LABELS - count} 个标签名额
+        `;
+      } else {
+        tagLimitIndicator.innerHTML = `
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;margin-right:6px;">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="16" x2="12" y2="12"/>
+            <line x1="12" y1="8" x2="12.01" y2="8"/>
+          </svg>
+          最多可上传 ${MAX_LABELS} 个标签
+        `;
+      }
+
+      // 更新标签预览
+      renderClassGrid();
+    }
+
+    function renderClassGrid() {
+      if (uploadedImages.length === 0) {
+        classGrid.innerHTML = `
+          <div style="color: var(--text-secondary); font-size: 0.85rem; grid-column: 1/-1; text-align: center; padding: 40px;">
+            暂无上传标签，请上传交通标志图片
+          </div>
+        `;
+        return;
+      }
+
+      classGrid.innerHTML = uploadedImages.map((img, idx) => `
+        <div class="class-item" data-id="${img.id}">
+          <span class="idx">${idx + 1}</span>
+          ${img.label.length > 12 ? img.label.substring(0, 12) + '...' : img.label}
+        </div>
+      `).join('');
+    }
+
+    function formatFileSize(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    // ============ 图像处理 ============
+    async function startProcessing() {
+      uploadView.classList.remove('active');
+      processingView.classList.add('active');
+
+      const augCount = parseInt(augCountInput.value);
+      const trainRatio = parseInt(trainRatioInput.value) / 100;
+
+      generatedDataset = {
+        images: [],  // {canvas, label, isTrain, isAug, augIndex}
+        labels: [],
+        stats: {
+          totalLabels: uploadedImages.length,
+          totalAug: 0,
+          trainCount: 0,
+          valCount: 0
+        }
+      };
+
+      const totalImages = uploadedImages.length;
+      let processedCount = 0;
+
+      addLog(`开始处理 ${totalImages} 个标签...`, 'info');
+
+      // 处理每个标签
+      for (const imgData of uploadedImages) {
+        addLog(`处理标签: ${imgData.label}`, 'info');
+
+        try {
+          // 加载并缩放图像
+          const canvas = await loadAndResizeImage(imgData.file);
+          imgData.canvas = canvas;
+
+          // 生成增强图像
+          const augmented = [];
+          for (let i = 0; i < augCount; i++) {
+            const augCanvas = augmentImage(canvas);
+            augmented.push(augCanvas);
+          }
+
+          // 划分训练/验证集
+          const isTrainOriginal = Math.random() < trainRatio;
+          const trainAugCount = Math.floor(augmented.length * trainRatio);
+          
+          // 添加原始图像
+          generatedDataset.images.push({
+            canvas: canvas,
+            label: imgData.label,
+            isTrain: isTrainOriginal,
+            isAug: false,
+            augIndex: 0
+          });
+
+          // 添加增强图像
+          augmented.forEach((augCanvas, idx) => {
+            const isTrain = idx < trainAugCount;
+            generatedDataset.images.push({
+              canvas: augCanvas,
+              label: imgData.label,
+              isTrain: isTrain,
+              isAug: true,
+              augIndex: idx
+            });
+          });
+
+          generatedDataset.stats.totalAug += augmented.length;
+          generatedDataset.stats.trainCount += (isTrainOriginal ? 1 : 0) + trainAugCount;
+          generatedDataset.stats.valCount += (isTrainOriginal ? 0 : 1) + (augmented.length - trainAugCount);
+
+          processedCount++;
+          const progress = Math.round((processedCount / totalImages) * 100);
+          updateProgress(progress, processedCount, totalImages, generatedDataset.stats.totalAug);
+
+          addLog(`完成: ${imgData.label} (1原始 + ${augmented.length}增强)`, 'success');
+
+        } catch (err) {
+          addLog(`错误 [${imgData.label}]: ${err.message}`, 'error');
+        }
+      }
+
+      // 生成 labels.csv 数据
+      generatedDataset.labels = generatedDataset.images.map(img => {
+        const filename = img.isAug 
+          ? `${img.isTrain ? 'train' : 'val'}/${img.label}/${img.label}_aug${img.augIndex}.png`
+          : `${img.isTrain ? 'train' : 'val'}/${img.label}/${img.label}.png`;
+        return { filename, label: img.label };
+      });
+
+      addLog('处理完成！', 'success');
+      setTimeout(() => {
+        showResultView();
+      }, 500);
+    }
+
+    function loadAndResizeImage(file) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = TARGET_SIZE;
+          canvas.height = TARGET_SIZE;
+          const ctx = canvas.getContext('2d');
+          
+          // 使用高质量缩放
+          ctx.drawImage(img, 0, 0, TARGET_SIZE, TARGET_SIZE);
+          resolve(canvas);
+        };
+        img.onerror = () => reject(new Error('图片加载失败'));
+        img.src = URL.createObjectURL(file);
+      });
+    }
+
+    function augmentImage(canvas) {
+      const augCanvas = document.createElement('canvas');
+      augCanvas.width = TARGET_SIZE;
+      augCanvas.height = TARGET_SIZE;
+      const ctx = augCanvas.getContext('2d');
+      
+      // 应用随机变换
+      ctx.save();
+      
+      const cx = TARGET_SIZE / 2;
+      const cy = TARGET_SIZE / 2;
+      
+      // 1. 随机旋转 (±15°)
+      if (Math.random() > 0.3) {
+        const angle = (Math.random() - 0.5) * 30;
+        ctx.translate(cx, cy);
+        ctx.rotate(angle * Math.PI / 180);
+        ctx.translate(-cx, -cy);
+      }
+      
+      // 2. 随机水平翻转
+      if (Math.random() > 0.5) {
+        ctx.translate(TARGET_SIZE, 0);
+        ctx.scale(-1, 1);
+      }
+      
+      // 3. 绘制原图
+      ctx.drawImage(canvas, 0, 0);
+      ctx.restore();
+      
+      // 4. 随机亮度/对比度调整
+      if (Math.random() > 0.3) {
+        const brightness = 1 + (Math.random() - 0.5) * 0.3;
+        const contrast = 1 + (Math.random() - 0.5) * 0.3;
+        ctx.filter = `brightness(${brightness}) contrast(${contrast})`;
+        ctx.drawImage(augCanvas, 0, 0);
+        ctx.filter = 'none';
+      }
+      
+      // 5. 随机缩放 (0.9-1.1)
+      if (Math.random() > 0.4) {
+        const scale = 0.9 + Math.random() * 0.2;
+        const scaledCanvas = document.createElement('canvas');
+        scaledCanvas.width = TARGET_SIZE;
+        scaledCanvas.height = TARGET_SIZE;
+        const scaledCtx = scaledCanvas.getContext('2d');
+        
+        const sw = TARGET_SIZE * scale;
+        const sh = TARGET_SIZE * scale;
+        const sx = (TARGET_SIZE - sw) / 2;
+        const sy = (TARGET_SIZE - sh) / 2;
+        
+        scaledCtx.drawImage(augCanvas, sx, sy, sw, sh, 0, 0, TARGET_SIZE, TARGET_SIZE);
+        
+        // 6. 添加高斯噪声
+        if (Math.random() > 0.5) {
+          addGaussianNoise(scaledCtx);
+        }
+        
+        return scaledCanvas;
+      }
+      
+      // 6. 添加高斯噪声
+      if (Math.random() > 0.5) {
+        addGaussianNoise(ctx);
+      }
+      
+      return augCanvas;
+    }
+
+    function addGaussianNoise(ctx) {
+      const imageData = ctx.getImageData(0, 0, TARGET_SIZE, TARGET_SIZE);
+      const data = imageData.data;
+      
+      for (let i = 0; i < data.length; i += 4) {
+        const noise = (Math.random() - 0.5) * 40;
+        data[i] = Math.max(0, Math.min(255, data[i] + noise));
+        data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + noise));
+        data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + noise));
+      }
+      
+      ctx.putImageData(imageData, 0, 0);
+    }
+
+    function updateProgress(percent, current, total, augCount) {
+      progressPercent.textContent = percent + '%';
+      progressFill.style.width = percent + '%';
+      document.getElementById('statLabels').textContent = total;
+      document.getElementById('statAug').textContent = augCount;
+      document.getElementById('statTotal').textContent = total + augCount;
+      document.getElementById('statProgress').textContent = `${current}/${total}`;
+    }
+
+    function addLog(message, type = 'info') {
+      const div = document.createElement('div');
+      div.className = `log-item ${type}`;
+      const time = new Date().toLocaleTimeString();
+      div.textContent = `[${time}] ${message}`;
+      logContainer.appendChild(div);
+      logContainer.scrollTop = logContainer.scrollHeight;
+    }
+
+    // ============ 结果视图 ============
+    function showResultView() {
+      processingView.classList.remove('active');
+      resultView.classList.add('active');
+
+      const { stats, images, labels } = generatedDataset;
+      
+      document.getElementById('resultTotal').textContent = images.length;
+      document.getElementById('resultClasses').textContent = stats.totalLabels;
+      document.getElementById('resultTrain').textContent = stats.trainCount;
+      document.getElementById('resultVal').textContent = stats.valCount;
+      document.getElementById('resultAug').textContent = stats.totalAug;
+      
+      // 渲染标签表
+      const labelCounts = {};
+      images.forEach(img => {
+        labelCounts[img.label] = (labelCounts[img.label] || 0) + 1;
+      });
+
+      labelTableBody.innerHTML = Object.entries(labelCounts).map(([label, count], idx) => `
+        <div class="label-table-row">
+          <span class="label-index">${idx + 1}</span>
+          <span>${label}</span>
+          <span class="label-count">${count}</span>
+        </div>
+      `).join('');
+    }
+
+    // ============ 下载 ============
+    async function downloadDataset() {
+      if (!generatedDataset) return;
+
+      downloadBtn.disabled = true;
+      downloadBtn.innerHTML = `
+        <svg class="animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10" stroke-dasharray="60" stroke-dashoffset="20"/>
+        </svg>
+        正在打包...
+      `;
+
+      try {
+        const zip = new JSZip();
+        
+        // 添加图像到 train/val 目录
+        for (const img of generatedDataset.images) {
+          const subfolder = img.isTrain ? 'train' : 'val';
+          const folder = `${subfolder}/${img.label}`;
+          const filename = img.isAug 
+            ? `${img.label}_aug${img.augIndex}.png`
+            : `${img.label}.png`;
+          
+          const dataUrl = img.canvas.toDataURL('image/png');
+          const base64 = dataUrl.split(',')[1];
+          zip.folder(folder).file(filename, base64, { base64: true });
+        }
+
+        // 添加 labels.csv
+        const csvContent = 'filename,label\n' + 
+          generatedDataset.labels.map(l => `${l.filename},${l.label}`).join('\n');
+        zip.file('labels.csv', csvContent);
+
+        // 生成 ZIP
+        const content = await zip.generateAsync({ type: 'blob' });
+        saveAs(content, 'traffic_sign_dataset.zip');
+
+        addLog('数据集下载完成!', 'success');
+      } catch (err) {
+        addLog(`下载失败: ${err.message}`, 'error');
+      }
+
+      downloadBtn.disabled = false;
+      downloadBtn.innerHTML = `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        下载数据集
+      `;
+    }
+
+    function resetApp() {
+      uploadedImages = [];
+      generatedDataset = null;
+      fileList.innerHTML = '';
+      logContainer.innerHTML = '';
+      fileInput.value = '';
+      
+      // 重置UI
+      labelCount.textContent = '0';
+      tagLimitIndicator.className = 'tag-limit';
+      tagLimitIndicator.innerHTML = `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;margin-right:6px;">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="12" y1="16" x2="12" y2="12"/>
+          <line x1="12" y1="8" x2="12.01" y2="8"/>
+        </svg>
+        最多可上传 ${MAX_LABELS} 个标签
+      `;
+      startBtn.disabled = true;
+      
+      resultView.classList.remove('active');
+      processingView.classList.remove('active');
+      uploadView.classList.add('active');
+      
+      renderClassGrid();
+    }
+
+    // ============ 启动 ============
+    init();
+  </script>
+</body>
+</html>
